@@ -23,9 +23,9 @@ project:
 # This section is for the datasheet/website. Use descriptive names (e.g., RX, TX, MOSI, SCL, SEG_A, etc.).
 pinout:
   # Inputs
-  ui[0]: ""
-  ui[1]: ""
-  ui[2]: ""
+  ui[0]: "Steering angle"
+  ui[1]: "Mode select 0"
+  ui[2]: "Mode select 1"
   ui[3]: ""
   ui[4]: ""
   ui[5]: ""
@@ -33,12 +33,12 @@ pinout:
   ui[7]: ""
 
   # Outputs
-  uo[0]: ""
-  uo[1]: ""
-  uo[2]: ""
-  uo[3]: ""
-  uo[4]: ""
-  uo[5]: ""
+  uo[0]: "Front lateral force"
+  uo[1]: "Rear lateral force"
+  uo[2]: "Lateral velocity"
+  uo[3]: "Yaw rate"
+  uo[4]: "Front slip angle"
+  uo[5]: "Rear slip angle"
   uo[6]: ""
   uo[7]: ""
 
