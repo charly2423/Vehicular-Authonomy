@@ -1,46 +1,43 @@
-
 `default_nettype none
 `timescale 1ns / 1ps
 
 module tb ();
-
-    // Archivo para visualizar las señales
+// Waveform generation
     initial begin
         $dumpfile("tb.fst");
         $dumpvars(0, tb);
         #1;
     end
 
-    // Señales de control
+// Control signals
     reg clk;
     reg rst_n;
     reg ena;
 
-    // Entradas digitales
+// Inputs
     reg [7:0] ui_in;
     reg [7:0] uio_in;
 
-    // Salidas digitales
+// Outputs
     wire [7:0] uo_out;
     wire [7:0] uio_out;
     wire [7:0] uio_oe;
 
-    // Alimentación para simulación
-    // a nivel de compuertas
+// Power supply for gate-level simulation
     `ifdef GL_TEST
         wire VPWR = 1'b1;
         wire VGND = 1'b0;
     `endif
 
-    // Instancia del módulo principal
+// User project instance
     tt_um_proyect user_project (
 
-        `ifdef GL_TEST
+`ifdef GL_TEST
             .VPWR(VPWR),
             .VGND(VGND),
         `endif
 
-        .ui_in(ui_in),
+.ui_in(ui_in),
         .uo_out(uo_out),
         .uio_in(uio_in),
         .uio_out(uio_out),
@@ -51,5 +48,4 @@ module tb ();
     );
 
 endmodule
-
 `default_nettype wire
