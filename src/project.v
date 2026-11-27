@@ -2,13 +2,9 @@
 `timescale 1ns/1ps
 `default_nettype none
 
-// ==============================================
-// INTERFAZ DE TINY TAPEOUT
-// ==============================================
-
 module tt_um_proyect (
     input  wire [7:0] ui_in,
-    output reg  [7:0] uo_out,
+    output wire [7:0] uo_out,
     input  wire [7:0] uio_in,
     output wire [7:0] uio_out,
     output wire [7:0] uio_oe,
@@ -17,10 +13,10 @@ module tt_um_proyect (
     input  wire rst_n
 );
 
-    // Entrada original de 32 bits
+    // Steering angle input
     reg signed [31:0] deltaD;
 
-    // Salidas originales del modelo
+    // Vehicle model outputs
     wire signed [31:0] ffy;
     wire signed [31:0] fry;
     wire signed [31:0] vy;
@@ -28,62 +24,65 @@ module tt_um_proyect (
     wire signed [31:0] alphaf;
     wire signed [31:0] alphar;
 
-    // Pines de control
-    wire [1:0] byte_sel = uio_in[1:0];
-    wire [2:0] var_sel  = uio_in[4:2];
-    wire escribir     = uio_in[5];
-    wire ejecutar     = uio_in[6];
+    // Operating mode
+    wire [1:0] mode = ui_in[2:1];
 
-    // Pines bidireccionales como entradas
-    assign uio_oe  = 8'b00000000;
-    assign uio_out = 8'b00000000;
+    // Serial output bit counter
+    reg [4:0] bit_sel;
 
-    // Cargar deltaD en cuatro bloques de 8 bits
+    // =========================================
+    // SERIAL INPUT
+    // =========================================
+
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n)
             deltaD <= 32'sd0;
 
-        else if (ena && escribir) begin
-            case (byte_sel)
-                2'd0: deltaD[7:0]   <= ui_in;
-                2'd1: deltaD[15:8]  <= ui_in;
-                2'd2: deltaD[23:16] <= ui_in;
-                2'd3: deltaD[31:24] <= ui_in;
-            endcase
+        else if (ena && mode == 2'b01)
+            deltaD <= {deltaD[30:0], ui_in[0]};
+    end
+
+    // =========================================
+    // SERIAL OUTPUT CONTROL
+    // =========================================
+
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n)
+            bit_sel <= 5'd0;
+
+        else if (ena) begin
+            if (mode == 2'b11)
+                bit_sel <= bit_sel + 5'd1;
+            else
+                bit_sel <= 5'd0;
         end
     end
 
-    // Seleccionar variable de salida
-    reg signed [31:0] resultado;
+    // Six independent serial outputs
+    wire read_enable = ena && (mode == 2'b11);
 
-    always @(*) begin
-        case (var_sel)
-            3'd0: resultado = ffy;
-            3'd1: resultado = fry;
-            3'd2: resultado = vy;
-            3'd3: resultado = wz;
-            3'd4: resultado = alphaf;
-            3'd5: resultado = alphar;
-            default: resultado = 32'sd0;
-        endcase
-    end
+    assign uo_out[0] = read_enable ? ffy[bit_sel]    : 1'b0;
+    assign uo_out[1] = read_enable ? fry[bit_sel]    : 1'b0;
+    assign uo_out[2] = read_enable ? vy[bit_sel]     : 1'b0;
+    assign uo_out[3] = read_enable ? wz[bit_sel]     : 1'b0;
+    assign uo_out[4] = read_enable ? alphaf[bit_sel] : 1'b0;
+    assign uo_out[5] = read_enable ? alphar[bit_sel] : 1'b0;
 
-    // Seleccionar byte de salida
-    always @(*) begin
-        case (byte_sel)
-            2'd0: uo_out = resultado[7:0];
-            2'd1: uo_out = resultado[15:8];
-            2'd2: uo_out = resultado[23:16];
-            2'd3: uo_out = resultado[31:24];
-            default: uo_out = 8'd0;
-        endcase
-    end
+    // Unused outputs
+    assign uo_out[7:6] = 2'b00;
 
-    // Instancia del modelo original
+    // Bidirectional pins not used
+    assign uio_out = 8'b00000000;
+    assign uio_oe  = 8'b00000000;
+
+    // =========================================
+    // ORIGINAL VEHICLE MODEL INSTANCE
+    // =========================================
+
     proyect modelo (
         .rst(~rst_n),
         .clk(clk),
-        .step(ena && ejecutar && !escribir),
+        .step(ena && (mode == 2'b10)),
         .deltaD(deltaD),
         .ffy(ffy),
         .fry(fry),
@@ -93,20 +92,21 @@ module tt_um_proyect (
         .alphar(alphar)
     );
 
-    // Pin no utilizado
-    wire _unused = &{uio_in[7], 1'b0};
+    // Unused inputs
+    wire _unused = &{ui_in[7:3], uio_in, 1'b0};
 
 endmodule
 
 
-// ==============================================
-// MODELO VEHICULAR ORIGINAL
-// ==============================================
+// =============================================
+// ORIGINAL VEHICLE DYNAMICS MODEL
+// =============================================
 
 module proyect (
     input wire rst,
     input wire clk,
     input wire step,
+
     input wire signed [31:0] deltaD,
 
     output wire signed [31:0] ffy,
@@ -117,8 +117,7 @@ module proyect (
     output wire signed [31:0] alphar
 );
 
-    // CONSTANTES ORIGINALES
-    // Representacion de punto fijo
+    // CONSTANTS (2^13 = 8192)
 
     localparam signed [31:0] VX       = -32'sd229376;
     localparam signed [31:0] VX_POS   =  32'sd229376;
@@ -132,13 +131,13 @@ module proyect (
     localparam signed [31:0] CF       =  32'sd88922;
     localparam signed [31:0] CR       =  32'sd103409;
 
-    // Senales internas
+    // Internal signals
     wire signed [31:0] vy_d;
     wire signed [31:0] wz_d;
 
-    // ==========================================
-    // BLOQUE 1: DINAMICA LATERAL
-    // ==========================================
+    // =========================================
+    // BLOCK 1: LATERAL DYNAMICS
+    // =========================================
 
     wire signed [31:0] sumF = ffy + fry;
 
@@ -158,14 +157,13 @@ module proyect (
 
     assign wz_d = term3 - term4;
 
-
-    // Integrador equivalente a:
-    // estado + derivada * 3.5
-    //
-    // 3.5 = 7/2
-    // Redondeo al entero mas cercano.
+    // =========================================
+    // DISCRETE INTEGRATION
+    // T_GAIN = 3.5 = 7/2
+    // =========================================
 
     function signed [31:0] integrar;
+
         input signed [31:0] estado;
         input signed [31:0] derivada;
 
@@ -180,6 +178,7 @@ module proyect (
             numerador = (e <<< 1)
                       + (d <<< 3) - d;
 
+            // Round to the nearest integer
             if (numerador >= 0)
                 integrar =
                     (numerador + 36'sd1) >>> 1;
@@ -187,11 +186,10 @@ module proyect (
                 integrar =
                     -(((-numerador) + 36'sd1) >>> 1);
         end
+
     endfunction
 
-
-    // Integradores discretos originales
-
+    // Lateral velocity integrator
     always @(posedge clk or posedge rst) begin
         if (rst)
             vy <= 32'sd0;
@@ -199,6 +197,7 @@ module proyect (
             vy <= integrar(vy, vy_d);
     end
 
+    // Yaw rate integrator
     always @(posedge clk or posedge rst) begin
         if (rst)
             wz <= 32'sd0;
@@ -206,10 +205,9 @@ module proyect (
             wz <= integrar(wz, wz_d);
     end
 
-
-    // ==========================================
-    // BLOQUE 2: ANGULOS DE DERIVA
-    // ==========================================
+    // =========================================
+    // BLOCK 2: SLIP ANGLES
+    // =========================================
 
     wire signed [31:0] tmpf =
         ((LF * wz) >>> 13) + vy;
@@ -224,17 +222,16 @@ module proyect (
     assign alphar =
         (tmpr * INV_VX) >>> 13;
 
-
-    // ==========================================
-    // BLOQUE 3: FUERZAS LATERALES
-    // ==========================================
+    // =========================================
+    // BLOCK 3: LATERAL FORCES
+    // =========================================
 
     assign ffy = (CF * alphaf) >>> 13;
     assign fry = (CR * alphar) >>> 13;
 
+    // Unused constants
     wire _unused = &{VX_POS, MASA, 1'b0};
 
 endmodule
 
 `default_nettype wire
-
